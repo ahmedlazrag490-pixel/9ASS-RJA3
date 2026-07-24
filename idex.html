@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>9ASS-RJA3 — Tunisia Power Outage Tracker</title>
+<style>
+  @font-face {
+    font-family: 'SysSans';
+    src: local('Inter'), local('Arial');
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #050308;
+    color: #d4d4d8;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Arial, sans-serif;
+    min-height: 100vh;
+  }
+  a { color: inherit; }
+  .bg-grid {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    opacity: 0.05;
+    background-image: linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px);
+    background-size: 42px 42px;
+  }
+  .bg-glow {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background: radial-gradient(ellipse 60% 40% at 50% 0%, rgba(139,92,246,0.12), transparent 70%);
+  }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 0 16px; position: relative; z-index: 1; }
+
+  header { border-bottom: 1px solid rgba(255,255,255,0.1); }
+  header .wrap { padding-top: 32px; padding-bottom: 24px; }
+  .eyebrow {
+    display: flex; align-items: center; gap: 8px;
+    color: #a78bfa; font-size: 11px; text-transform: uppercase; letter-spacing: 0.2em;
+    font-weight: 600; margin-bottom: 8px;
+  }
+  .eyebrow .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #a78bfa;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+  h1 {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: 800; letter-spacing: -0.02em;
+    font-size: 44px; color: #fff; margin: 0;
+  }
+  h1 .dash { color: #a78bfa; }
+  header p { max-width: 560px; color: #a1a1aa; font-size: 14px; margin: 10px 0 0; line-height: 1.5; }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 420px; margin-top: 20px; }
+  .stat { border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.02); border-radius: 8px; padding: 8px 12px; }
+  .stat.cyan { border-color: rgba(34,211,238,0.2); background: rgba(34,211,238,0.03); }
+  .stat.rose { border-color: rgba(251,113,133,0.2); background: rgba(251,113,133,0.03); }
+  .stat .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #71717a; }
+  .stat.cyan .label { color: rgba(34,211,238,0.8); }
+  .stat.rose .label { color: rgba(251,113,133,0.8); }
+  .stat .num { font-size: 18px; font-weight: 700; color: #fff; font-family: 'Courier New', monospace; }
+  .stat.cyan .num { color: #67e8f9; }
+  .stat.rose .num { color: #fda4af; }
+
+  main { padding: 24px 0 40px; display: flex; flex-direction: column; gap: 20px; }
+
+  .conn-note { font-size: 11px; color: #71717a; display: flex; align-items: center; gap: 6px; }
+  .conn-note .dot2 { width: 6px; height: 6px; border-radius: 50%; background: #52525b; }
+  .conn-note.live .dot2 { background: #22d3ee; box-shadow: 0 0 6px 1px rgba(34,211,238,0.6); }
+  .conn-note.err .dot2 { background: #fb7185; }
+
+  .search-box { position: relative; }
+  .search-box svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #71717a; pointer-events: none; }
+  .search-box input {
+    width: 100%; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px; padding: 10px 36px; font-size: 14px; color: #d4d4d8; outline: none;
+  }
+  .search-box input::placeholder { color: #52525b; }
+  .search-box input:focus { border-color: rgba(167,139,250,0.5); }
+  .search-box .clear-btn {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: #71717a; cursor: pointer; padding: 4px;
+  }
+  .search-box .clear-btn:hover { color: #d4d4d8; }
+
+  .card { border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); }
+  .card-toggle {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; background: rgba(255,255,255,0.02); border: none; cursor: pointer; text-align: left;
+    color: inherit; font: inherit;
+  }
+  .card-toggle .left { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #f4f4f5; }
+  .card-toggle .count { font-size: 11px; font-weight: 400; color: #71717a; }
+  .chev { color: #71717a; transition: transform 0.15s ease; }
+  .chev.open { transform: rotate(180deg); }
+
+  .deleg-grid {
+    display: grid; grid-template-columns: 1fr; gap: 8px; padding: 8px 12px 12px;
+    background: rgba(0,0,0,0.2);
+  }
+  @media (min-width: 640px) { .deleg-grid { grid-template-columns: 1fr 1fr; } }
+  @media (min-width: 900px) { .deleg-grid { grid-template-columns: 1fr 1fr 1fr; } }
+
+  .tile {
+    border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.02);
+    padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .tile.on { border-color: rgba(34,211,238,0.3); background: rgba(34,211,238,0.04); }
+  .tile.off { border-color: rgba(251,113,133,0.3); background: rgba(251,113,133,0.05); }
+  .tile-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .tile-name { font-size: 13px; font-weight: 600; color: #f4f4f5; line-height: 1.2; }
+  .tile-gov { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #71717a; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 3px; flex-shrink: 0; background: #52525b; }
+  .status-dot.on { background: #22d3ee; box-shadow: 0 0 8px 2px rgba(34,211,238,0.5); }
+  .status-dot.off { background: #fb7185; box-shadow: 0 0 8px 2px rgba(251,113,133,0.5); }
+
+  .tile-meta { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: #71717a; }
+  .meter { display: inline-flex; gap: 1px; font-family: 'Courier New', monospace; font-size: 11px; }
+  .meter span { background: rgba(0,0,0,0.4); color: #c4b5fd; padding: 2px 3px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.1); }
+
+  .tile-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .vote-btn {
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    border-radius: 6px; padding: 6px 4px; font-size: 11px; font-weight: 500;
+    border: 1px solid rgba(255,255,255,0.1); background: transparent; color: #d4d4d8; cursor: pointer;
+  }
+  .vote-btn:hover:not(:disabled) { border-color: rgba(34,211,238,0.5); color: #67e8f9; }
+  .vote-btn.off-btn:hover:not(:disabled) { border-color: rgba(251,113,133,0.5); color: #fda4af; }
+  .vote-btn:disabled { cursor: default; }
+  .vote-btn.chosen-on { background: rgba(34,211,238,0.2); border-color: #22d3ee; color: #67e8f9; }
+  .vote-btn.chosen-off { background: rgba(251,113,133,0.2); border-color: #fb7185; color: #fda4af; }
+  .cooldown-note { font-size: 10px; color: #71717a; text-align: center; margin-top: -2px; }
+
+  .report-card .card-toggle .left { color: #f4f4f5; }
+  .report-body { padding: 12px 16px 16px; border-top: 1px solid rgba(255,255,255,0.1); display: flex; flex-direction: column; gap: 8px; }
+  .report-body label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #71717a; }
+  .report-body select, .report-body input, .report-body textarea {
+    background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px;
+    padding: 8px 10px; font-size: 14px; color: #d4d4d8; outline: none; font-family: inherit; width: 100%;
+  }
+  .report-body select:focus, .report-body input:focus, .report-body textarea:focus { border-color: rgba(167,139,250,0.6); }
+  .report-body textarea { resize: none; }
+  .submit-btn {
+    margin-top: 4px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    border-radius: 6px; background: #a78bfa; color: #050308; font-weight: 600; font-size: 14px;
+    padding: 10px; border: none; cursor: pointer;
+  }
+  .submit-btn:hover { background: #c4b5fd; }
+  .submit-btn:disabled { opacity: 0.4; cursor: default; }
+
+  .reports-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; padding-right: 4px; }
+  .report-item { border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.02); border-radius: 6px; padding: 8px 12px; font-size: 12px; }
+  .report-item .name { color: #e4e4e7; font-weight: 500; }
+  .report-item .gov { color: #71717a; font-weight: 400; }
+  .report-item .note { color: #71717a; display: block; margin-top: 2px; }
+
+  h2.section-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #d4d4d8; margin: 0 0 8px; }
+  .empty-msg { text-align: center; color: #71717a; font-size: 14px; padding: 40px 0; }
+
+  footer { border-top: 1px solid rgba(255,255,255,0.1); }
+  footer .wrap { padding: 20px 16px; font-size: 11px; color: #52525b; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div class="bg-glow"></div>
+
+<header>
+  <div class="wrap">
+    <div class="eyebrow"><span class="dot"></span> Not official STEG data</div>
+    <h1>9ASS<span class="dash">-</span>RJA3</h1>
+    <p>Real-time power outage reports across Tunisia, submitted by residents. Pick your delegation, say whether the power is on — it adds straight to the counter.</p>
+    <div class="stats">
+      <div class="stat"><div class="label">Reports</div><div class="num" id="stat-total">0</div></div>
+      <div class="stat cyan"><div class="label">RJA3</div><div class="num" id="stat-on">0</div></div>
+      <div class="stat rose"><div class="label">9ASS</div><div class="num" id="stat-off">0</div></div>
+    </div>
+    <div class="conn-note" id="conn-note" style="margin-top:10px;"><span class="dot2"></span><span id="conn-text">Connecting…</span></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="search-box">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    <input id="search-input" type="text" placeholder="Search a governorate or delegation…" />
+    <button class="clear-btn" id="clear-btn" style="display:none;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <div class="card report-card">
+    <button class="card-toggle" id="report-toggle">
+      <span class="left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        My area isn't listed — propose it
+      </span>
+      <svg class="chev" id="report-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="report-body" id="report-body" style="display:none;">
+      <label>Governorate</label>
+      <select id="report-gov"></select>
+      <label>Delegation / sector / neighborhood</label>
+      <input id="report-name" type="text" placeholder="e.g. Sidi Amor, sector 4" />
+      <label>Note (optional)</label>
+      <textarea id="report-note" rows="2" placeholder="anything useful for the admin"></textarea>
+      <button class="submit-btn" id="report-submit" disabled>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        Submit proposal
+      </button>
+    </div>
+  </div>
+
+  <div id="gov-list"></div>
+
+  <div id="reports-section" style="display:none; margin-top: 8px;">
+    <h2 class="section-title">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      Areas proposed by the community (<span id="reports-count">0</span>)
+    </h2>
+    <div class="reports-list" id="reports-list"></div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    No account required. Not affiliated with STEG — use as a supplement, not an official source.
+    Counts are shared live across everyone visiting this site.
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var GOV_DATA = {
+    "Tunis": ["Bab Bhar", "Bab Souika", "Carthage", "Cité El Khadra", "El Kabaria", "El Menzah", "El Omrane", "El Omrane Supérieur", "El Ouardia", "Essijoumi", "Ettahrir", "Ezzouhour", "Hraïria", "Jebel Jelloud", "La Marsa", "Le Bardo", "La Médina", "Médina Jedida", "Sidi El Béchir", "Sidi Hassine"],
+    "Ariana": ["Ariana Ville", "Ettadhamen", "Kalâat el-Andalous", "La Soukra", "Mnihla", "Raoued", "Sidi Thabet"],
+    "Ben Arous": ["Ben Arous", "Bou Mhel el-Bassatine", "El Mourouj", "Ezzahra", "Fouchana", "Hammam Chott", "Hammam Lif", "Mégrine", "Mohamedia", "Mornag", "Nouvelle Medina", "Radès"],
+    "Manouba": ["Borj El Amri", "Den Den", "Douar Hicher", "El Batan", "Jedaida", "Manouba", "Mornaguia", "Oued Ellil", "Tebourba"],
+    "Nabeul": ["Beni Khalled", "Beni Khiar", "Bou Argoub", "Dar Chaabane El Fehri", "El Haouaria", "El Mida", "Grombalia", "Hammam Ghezèze", "Hammamet", "Kelibia", "Korba", "Menzel Bouzelfa", "Menzel Temime", "Nabeul", "Soliman", "Takelsa"],
+    "Zaghouan": ["Bir Mcherga", "El Fahs", "Nadhour", "Saouaf", "Zaghouan", "Zriba"],
+    "Bizerte": ["Bizerte Nord", "Bizerte Sud", "El Alia", "Ghar El Melh", "Ghezala", "Joumine", "Mateur", "Menzel Bourguiba", "Menzel Jemil", "Ras Jebel", "Sejnane", "Tinja", "Utique", "Zarzouna"],
+    "Béja": ["Amdoun", "Béja Nord", "Béja Sud", "Goubellat", "Medjez el-Bab", "Nefza", "Testour", "Thibar"],
+    "Jendouba": ["Aïn Draham", "Balta-Bou Aouane", "Bou Salem", "Fernana", "Ghardimaou", "Jendouba", "Jendouba Nord", "Oued Méliz", "Tabarka"],
+    "Le Kef": ["Dahmani", "El Ksour", "Jérissa", "Kalâat Khasba", "Kalâat Senan", "Le Kef Est", "Le Kef Ouest", "Nebeur", "Sakiet Sidi Youssef", "Sers", "Tajerouine"],
+    "Siliana": ["Bargou", "Bou Arada", "El Aroussa", "El Krib", "Gaâfour", "Kesra", "Makthar", "Rouhia", "Sidi Bou Rouis", "Siliana Nord", "Siliana Sud"],
+    "Sousse": ["Akouda", "Bouficha", "Enfida", "Hammam Sousse", "Hergla", "Kalâa Kebira", "Kalâa Seghira", "Kondar", "M'saken", "Sidi Bou Ali", "Sidi El Hani", "Sousse Jawhara", "Sousse Médina", "Sousse Riadh", "Sousse Sidi Abdelhamid"],
+    "Monastir": ["Bekalta", "Bembla", "Beni Hassen", "Jemmal", "Ksar Hellal", "Ksibet el-Médiouni", "Moknine", "Monastir", "Ouerdanine", "Sahline", "Sayada-Lamta-Bou Hajar", "Téboulba", "Zéramdine"],
+    "Mahdia": ["Bou Merdes", "Chebba", "Chorbane", "El Jem", "Hebira", "Ksour Essaf", "Mahdia", "Melloulèche", "Ouled Chamekh", "Sidi Alouane", "Souassi"],
+    "Sfax": ["Agareb", "Bir Ali Ben Khalifa", "El Amra", "El Hencha", "Esskhira", "Jebiniana", "Kerkennah", "Mahrès", "Menzel Chaker", "Sfax Est", "Sfax Ouest", "Sfax Sud", "Thyna"],
+    "Kairouan": ["Bou Hajla", "Chebika", "Cherarda", "El Alâa", "Haffouz", "Hajeb El Ayoun", "Kairouan Nord", "Kairouan Sud", "Nasrallah", "Oueslatia", "Sbikha"],
+    "Kasserine": ["El Ayoun", "Ezzouhour", "Fériana", "Foussana", "Hassi El Ferid", "Hidra", "Jedelienne", "Kasserine Nord", "Kasserine Sud", "Majel Bel Abbès", "Sbeitla", "Sbiba", "Thala"],
+    "Sidi Bouzid": ["Bir El Hafey", "Cebbala Ouled Askar", "Jilma", "Meknassy", "Menzel Bouzaiane", "Mezzouna", "Ouled Haffouz", "Regueb", "Sidi Ali Ben Aoun", "Sidi Bouzid Est", "Sidi Bouzid Ouest", "Souk Jedid"],
+    "Gabès": ["El Hamma", "El Metouia", "Gabès Médina", "Gabès Ouest", "Gabès Sud", "Ghannouch", "Mareth", "Matmata", "Menzel Habib", "Nouvelle Matmata", "Oudhref"],
+    "Médenine": ["Ben Guerdane", "Beni Khedache", "Djerba Ajim", "Djerba Houmt Souk", "Djerba Midoun", "Médenine Nord", "Médenine Sud", "Sidi Makhlouf", "Zarzis"],
+    "Tataouine": ["Bir Lahmar", "Dhehiba", "Ghomrassen", "Remada", "Smar", "Tataouine Nord", "Tataouine Sud"],
+    "Gafsa": ["Belkhir", "El Guettar", "El Ksar", "Gafsa Nord", "Gafsa Sud", "Mdhilla", "Métlaoui", "Moularès", "Redeyef", "Sened", "Sidi Aïch"],
+    "Tozeur": ["Degache", "Hazoua", "Nefta", "Tameghza", "Tozeur"],
+    "Kébili": ["Douz Nord", "Douz Sud", "Faouar", "Kébili Nord", "Kébili Sud", "Souk Lahad"]
+  };
+  var GOVS = Object.keys(GOV_DATA);
+
+  function voteKey(g, d) { return g + "|||" + d; }
+
+  function readLS(k, fallback) {
+    try {
+      var v = localStorage.getItem(k);
+      return v ? JSON.parse(v) : fallback;
+    } catch (e) { return fallback; }
+  }
+  function writeLS(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+
+  var votes = {};      // populated live from Firestore: { "gov|||deleg": {on, off} }
+  var reports = [];    // populated live from Firestore
+  var myVotes = readLS("my-votes-ts", {}); // { key: { status, ts } } — cooldown is inherently per-browser
+  var COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
+
+  function remainingCooldown(k) {
+    var v = myVotes[k];
+    if (!v) return 0;
+    var remaining = COOLDOWN_MS - (Date.now() - v.ts);
+    return remaining > 0 ? remaining : 0;
+  }
+
+  function formatMMSS(ms) {
+    var totalSec = Math.ceil(ms / 1000);
+    var m = Math.floor(totalSec / 60);
+    var s = totalSec % 60;
+    return m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function renderStats() {
+    var on = 0, off = 0;
+    Object.keys(votes).forEach(function (k) {
+      on += votes[k].on || 0;
+      off += votes[k].off || 0;
+    });
+    document.getElementById("stat-total").textContent = on + off;
+    document.getElementById("stat-on").textContent = on;
+    document.getElementById("stat-off").textContent = off;
+  }
+
+  function meterHtml(n) {
+    var digits = String(n).padStart(3, "0").split("");
+    return digits.map(function (d) { return '<span>' + d + '</span>'; }).join("");
+  }
+
+  function tileHtml(gov, name) {
+    var k = voteKey(gov, name);
+    var data = votes[k] || { on: 0, off: 0 };
+    var total = data.on + data.off;
+    var pctOn = total ? Math.round((data.on / total) * 100) : null;
+    var status = total === 0 ? "unknown" : data.on >= data.off ? "on" : "off";
+    var votedEntry = myVotes[k];
+    var remaining = remainingCooldown(k);
+    var onCooldown = remaining > 0;
+
+    return (
+      '<div class="tile ' + (status !== "unknown" ? status : "") + '" data-gov="' + escapeHtml(gov) + '" data-name="' + escapeHtml(name) + '">' +
+        '<div class="tile-top">' +
+          '<div><div class="tile-name">' + escapeHtml(name) + '</div><div class="tile-gov">' + escapeHtml(gov) + '</div></div>' +
+          '<span class="status-dot ' + (status !== "unknown" ? status : "") + '"></span>' +
+        '</div>' +
+        '<div class="tile-meta"><span>' + (total ? pctOn + "% report RJA3" : "No reports yet") + '</span><span class="meter">' + meterHtml(total) + '</span></div>' +
+        '<div class="tile-btns">' +
+          '<button class="vote-btn' + (votedEntry && votedEntry.status === "on" ? " chosen-on" : "") + '" data-vote="on"' + (onCooldown ? " disabled" : "") + '>' +
+            '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>' +
+            ' RJA3 (' + data.on + ')' +
+          '</button>' +
+          '<button class="vote-btn off-btn' + (votedEntry && votedEntry.status === "off" ? " chosen-off" : "") + '" data-vote="off"' + (onCooldown ? " disabled" : "") + '>' +
+            '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="12.41 6.75 13 2 10.57 4.92"/><polyline points="18.57 12.91 21 10 15.66 10"/><polyline points="8 8 3 14 12 14 11 22 16 16"/><line x1="1" y1="1" x2="23" y2="23"/></svg>' +
+            ' 9ASS (' + data.off + ')' +
+          '</button>' +
+        '</div>' +
+        (onCooldown ? '<div class="cooldown-note">You reported ' + (votedEntry.status === "on" ? "RJA3" : "9ASS") + ' here — you can report again in ' + formatMMSS(remaining) + '</div>' : '') +
+      '</div>'
+    );
+  }
+
+  var openGov = null;
+
+  function renderGovList() {
+    var query = document.getElementById("search-input").value.trim().toLowerCase();
+    var container = document.getElementById("gov-list");
+    var filtered = {};
+    GOVS.forEach(function (g) {
+      var govMatch = g.toLowerCase().indexOf(query) !== -1;
+      var delegs = GOV_DATA[g].filter(function (d) {
+        return govMatch || d.toLowerCase().indexOf(query) !== -1;
+      });
+      if (delegs.length) filtered[g] = delegs;
+    });
+
+    var keys = Object.keys(filtered);
+    if (keys.length === 0) {
+      container.innerHTML = '<div class="empty-msg">No results. Propose this area above ↑</div>';
+      return;
+    }
+
+    if (query && keys.length) openGov = keys[0];
+
+    var html = keys.map(function (gov) {
+      var delegs = filtered[gov];
+      var isOpen = openGov === gov || query.length > 0;
+      var tiles = delegs.map(function (d) { return tileHtml(gov, d); }).join("");
+      return (
+        '<div class="card gov-card">' +
+          '<button class="card-toggle gov-toggle" data-gov="' + escapeHtml(gov) + '">' +
+            '<span class="left">' +
+              '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>' +
+              ' ' + escapeHtml(gov) + ' <span class="count">(' + delegs.length + ')</span>' +
+            '</span>' +
+            '<svg class="chev' + (isOpen ? " open" : "") + '" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>' +
+          '</button>' +
+          (isOpen ? '<div class="deleg-grid">' + tiles + '</div>' : '') +
+        '</div>'
+      );
+    }).join("");
+
+    container.innerHTML = html;
+
+    container.querySelectorAll(".gov-toggle").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var gov = btn.getAttribute("data-gov");
+        openGov = (openGov === gov && !query) ? null : gov;
+        renderGovList();
+      });
+    });
+
+    container.querySelectorAll(".vote-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var tile = btn.closest(".tile");
+        var gov = tile.getAttribute("data-gov");
+        var name = tile.getAttribute("data-name");
+        var status = btn.getAttribute("data-vote");
+        castVote(gov, name, status);
+      });
+    });
+  }
+
+  function castVote(gov, name, status) {
+    var k = voteKey(gov, name);
+    if (remainingCooldown(k) > 0) return;
+    myVotes[k] = { status: status, ts: Date.now() };
+    writeLS("my-votes-ts", myVotes);
+
+    // optimistic local update so the UI feels instant, Firestore listener will reconcile
+    if (!votes[k]) votes[k] = { on: 0, off: 0 };
+    votes[k][status] += 1;
+    renderStats();
+    renderGovList();
+
+    if (window.Backend && window.Backend.saveVote) {
+      window.Backend.saveVote(k, status).catch(function (e) {
+        console.error("Vote failed to save:", e);
+      });
+    }
+  }
+
+  function renderReports() {
+    var section = document.getElementById("reports-section");
+    var list = document.getElementById("reports-list");
+    var countEl = document.getElementById("reports-count");
+    countEl.textContent = reports.length;
+    if (reports.length === 0) {
+      section.style.display = "none";
+      return;
+    }
+    section.style.display = "";
+    list.innerHTML = reports.map(function (r) {
+      return (
+        '<div class="report-item">' +
+          '<span class="name">' + escapeHtml(r.name) + ' <span class="gov">— ' + escapeHtml(r.gov) + '</span></span>' +
+          (r.note ? '<span class="note">' + escapeHtml(r.note) + '</span>' : '') +
+        '</div>'
+      );
+    }).join("");
+  }
+
+  // --- report form setup ---
+  var reportToggle = document.getElementById("report-toggle");
+  var reportBody = document.getElementById("report-body");
+  var reportChev = document.getElementById("report-chev");
+  var reportGovSelect = document.getElementById("report-gov");
+  var reportNameInput = document.getElementById("report-name");
+  var reportNoteInput = document.getElementById("report-note");
+  var reportSubmitBtn = document.getElementById("report-submit");
+
+  GOVS.forEach(function (g) {
+    var opt = document.createElement("option");
+    opt.value = g; opt.textContent = g;
+    reportGovSelect.appendChild(opt);
+  });
+
+  reportToggle.addEventListener("click", function () {
+    var isOpen = reportBody.style.display !== "none";
+    reportBody.style.display = isOpen ? "none" : "";
+    reportChev.classList.toggle("open", !isOpen);
+  });
+
+  reportNameInput.addEventListener("input", function () {
+    reportSubmitBtn.disabled = reportNameInput.value.trim().length === 0;
+  });
+
+  reportSubmitBtn.addEventListener("click", function () {
+    var name = reportNameInput.value.trim();
+    if (!name) return;
+    if (!window.Backend || !window.Backend.saveReport) {
+      alert("Still connecting — please try again in a moment.");
+      return;
+    }
+    var payload = {
+      gov: reportGovSelect.value,
+      name: name,
+      note: reportNoteInput.value.trim()
+    };
+    reportSubmitBtn.disabled = true;
+    window.Backend.saveReport(payload).then(function () {
+      reportNameInput.value = "";
+      reportNoteInput.value = "";
+      var original = reportSubmitBtn.innerHTML;
+      reportSubmitBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Sent';
+      setTimeout(function () { reportSubmitBtn.innerHTML = original; }, 2500);
+    }).catch(function (e) {
+      console.error("Report failed to save:", e);
+      reportSubmitBtn.disabled = false;
+      alert("Couldn't send — check your connection and try again.");
+    });
+  });
+
+  // --- search setup ---
+  var searchInput = document.getElementById("search-input");
+  var clearBtn = document.getElementById("clear-btn");
+  searchInput.addEventListener("input", function () {
+    clearBtn.style.display = searchInput.value ? "" : "none";
+    renderGovList();
+  });
+  clearBtn.addEventListener("click", function () {
+    searchInput.value = "";
+    clearBtn.style.display = "none";
+    renderGovList();
+  });
+
+  // --- Firestore live sync hooks (populated by the module script below, if it loads) ---
+  var connNote = document.getElementById("conn-note");
+  var connText = document.getElementById("conn-text");
+
+  window.setConnState = function (state, text) {
+    connNote.className = "conn-note " + state;
+    connText.textContent = text;
+  };
+
+  window.applyVotesSnapshot = function (next) {
+    votes = next;
+    renderStats();
+    renderGovList();
+  };
+
+  window.applyReportsSnapshot = function (list) {
+    reports = list;
+    renderReports();
+  };
+
+  // if Firebase hasn't connected within 8s (blocked network, ad-blocker, etc.),
+  // let the person know the page still works, just not live-synced yet.
+  setTimeout(function () {
+    if (!window.Backend) {
+      window.setConnState("err", "Couldn't connect to live sync — your reports may not appear for others");
+    }
+  }, 8000);
+
+  // --- init render (before first snapshot arrives) ---
+  renderStats();
+  renderGovList();
+  renderReports();
+
+  // keep cooldown countdowns ticking and re-enable buttons once 10 min pass
+  setInterval(renderGovList, 1000);
+})();
+</script>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.16.0/firebase-app.js";
+import {
+  getFirestore, collection, doc, onSnapshot, setDoc, addDoc,
+  increment, query, orderBy, limit, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyB4PaZ8JNJLostzEzA3Y-vtAL2ZVTHycWs",
+  authDomain: "ass-rja3.firebaseapp.com",
+  projectId: "ass-rja3",
+  storageBucket: "ass-rja3.firebasestorage.app",
+  messagingSenderId: "182736213568",
+  appId: "1:182736213568:web:d795113dc97449a66f31a5",
+  measurementId: "G-GN8NXDXBB3"
+};
+
+try {
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // Analytics is optional and non-critical — isolated in its own try/catch so an
+  // ad-blocker (which commonly blocks analytics domains) can never affect Firestore sync.
+  import("https://www.gstatic.com/firebasejs/12.16.0/firebase-analytics.js")
+    .then(function (mod) { mod.getAnalytics(app); })
+    .catch(function (e) { console.warn("Analytics blocked or unavailable (this is harmless):", e); });
+
+  window.Backend = {
+    saveVote: function (key, status) {
+      var ref = doc(db, "votes", key);
+      var payload = {};
+      payload[status] = increment(1);
+      return setDoc(ref, payload, { merge: true });
+    },
+    saveReport: function (payload) {
+      return addDoc(collection(db, "reports"), Object.assign({}, payload, { ts: serverTimestamp() }));
+    }
+  };
+
+  onSnapshot(collection(db, "votes"), function (snapshot) {
+    var next = {};
+    snapshot.forEach(function (d) {
+      var data = d.data();
+      next[d.id] = { on: data.on || 0, off: data.off || 0 };
+    });
+    window.applyVotesSnapshot(next);
+    window.setConnState("live", "Live — synced with everyone");
+  }, function (err) {
+    console.error("Votes listener error:", err);
+    window.setConnState("err", "Connection issue — check Firestore setup");
+  });
+
+  onSnapshot(query(collection(db, "reports"), orderBy("ts", "desc"), limit(200)), function (snapshot) {
+    var list = snapshot.docs.map(function (d) {
+      var data = d.data();
+      return { id: d.id, gov: data.gov, name: data.name, note: data.note || "" };
+    });
+    window.applyReportsSnapshot(list);
+  }, function (err) {
+    console.error("Reports listener error:", err);
+  });
+} catch (e) {
+  console.error("Firebase failed to initialize:", e);
+  window.setConnState && window.setConnState("err", "Couldn't connect to live sync — your reports may not appear for others");
+}
+</script>
+</body>
+</html>
