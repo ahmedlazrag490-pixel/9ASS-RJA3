@@ -81,6 +81,7 @@
     background: none; border: none; color: #71717a; cursor: pointer; padding: 4px;
   }
   .search-box .clear-btn:hover { color: #d4d4d8; }
+  mark { background: rgba(167,139,250,0.35); color: #fff; border-radius: 2px; padding: 0 1px; }
 
   .card { border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.02); }
   .card-toggle {
@@ -263,6 +264,41 @@
   };
   var GOVS = Object.keys(GOV_DATA);
 
+  // Accent/case/punctuation-insensitive normalization for search.
+  // Deliberately NOT using String.prototype.normalize('NFD') — that API is
+  // unreliable or missing on older/budget Android WebView browsers, which
+  // matters a lot for a tool people will open on all kinds of phones.
+  // This explicit map covers every accented character actually used in the
+  // dataset (â, è, é, ï) plus common extras for safety.
+  var ACCENT_MAP = {
+    "à": "a", "â": "a", "ä": "a", "á": "a", "ã": "a", "å": "a",
+    "é": "e", "è": "e", "ê": "e", "ë": "e",
+    "î": "i", "ï": "i", "í": "i", "ì": "i",
+    "ô": "o", "ö": "o", "ó": "o", "ò": "o",
+    "û": "u", "ü": "u", "ù": "u", "ú": "u",
+    "ç": "c", "ñ": "n"
+  };
+  function normalize(s) {
+    var out = "";
+    var str = String(s).toLowerCase();
+    for (var i = 0; i < str.length; i++) {
+      var ch = str[i];
+      if (ch === "'" || ch === "\u2019") { out += " "; }
+      else if (ch === "-") { out += " "; }
+      else { out += (ACCENT_MAP[ch] || ch); }
+    }
+    return out;
+  }
+
+  // Precomputed once at load — avoids re-normalizing ~280 names on every keystroke.
+  var GOV_INDEX = GOVS.map(function (g) {
+    return {
+      name: g,
+      norm: normalize(g),
+      delegs: GOV_DATA[g].map(function (d) { return { name: d, norm: normalize(d) }; })
+    };
+  });
+
   function voteKey(g, d) { return g + "|||" + d; }
 
   function readLS(k, fallback) {
@@ -316,7 +352,20 @@
     return digits.map(function (d) { return '<span>' + d + '</span>'; }).join("");
   }
 
-  function tileHtml(gov, name) {
+  // Wraps the matched substring in <mark>. Relies on normalize() being a strictly
+  // 1:1 character mapping so indices in the normalized string line up with the original.
+  function highlightMatch(original, norm, normQuery) {
+    if (!normQuery) return escapeHtml(original);
+    var idx = norm.indexOf(normQuery);
+    if (idx === -1) return escapeHtml(original);
+    var before = original.slice(0, idx);
+    var match = original.slice(idx, idx + normQuery.length);
+    var after = original.slice(idx + normQuery.length);
+    return escapeHtml(before) + '<mark>' + escapeHtml(match) + '</mark>' + escapeHtml(after);
+  }
+
+  function tileHtml(gov, deleg, normQuery) {
+    var name = deleg.name;
     var k = voteKey(gov, name);
     var data = votes[k] || { on: 0, off: 0 };
     var total = data.on + data.off;
@@ -329,7 +378,7 @@
     return (
       '<div class="tile ' + (status !== "unknown" ? status : "") + '" data-gov="' + escapeHtml(gov) + '" data-name="' + escapeHtml(name) + '">' +
         '<div class="tile-top">' +
-          '<div><div class="tile-name">' + escapeHtml(name) + '</div><div class="tile-gov">' + escapeHtml(gov) + '</div></div>' +
+          '<div><div class="tile-name">' + highlightMatch(name, deleg.norm, normQuery) + '</div><div class="tile-gov">' + escapeHtml(gov) + '</div></div>' +
           '<span class="status-dot ' + (status !== "unknown" ? status : "") + '"></span>' +
         '</div>' +
         '<div class="tile-meta"><span>' + (total ? pctOn + "% report RJA3" : "No reports yet") + '</span><span class="meter">' + meterHtml(total) + '</span></div>' +
@@ -351,35 +400,43 @@
   var openGov = null;
 
   function renderGovList() {
-    var query = document.getElementById("search-input").value.trim().toLowerCase();
+    var rawQuery = document.getElementById("search-input").value.trim();
+    var normQuery = normalize(rawQuery);
+    var words = normQuery.length ? normQuery.split(/\s+/).filter(Boolean) : [];
     var container = document.getElementById("gov-list");
-    var filtered = {};
-    GOVS.forEach(function (g) {
-      var govMatch = g.toLowerCase().indexOf(query) !== -1;
-      var delegs = GOV_DATA[g].filter(function (d) {
-        return govMatch || d.toLowerCase().indexOf(query) !== -1;
+
+    function matchesAllWords(norm) {
+      return words.every(function (w) { return norm.indexOf(w) !== -1; });
+    }
+
+    var filtered = []; // [{ gov: {name, norm}, delegs: [{name, norm}, ...] }]
+    GOV_INDEX.forEach(function (g) {
+      var govMatch = words.length === 0 || matchesAllWords(g.norm);
+      var matchedDelegs = g.delegs.filter(function (d) {
+        return govMatch || matchesAllWords(d.norm);
       });
-      if (delegs.length) filtered[g] = delegs;
+      if (matchedDelegs.length) filtered.push({ gov: g, delegs: matchedDelegs });
     });
 
-    var keys = Object.keys(filtered);
-    if (keys.length === 0) {
-      container.innerHTML = '<div class="empty-msg">No results. Propose this area above ↑</div>';
+    if (filtered.length === 0) {
+      container.innerHTML = '<div class="empty-msg">No results for "' + escapeHtml(rawQuery) + '". Propose this area above ↑</div>';
       return;
     }
 
-    if (query && keys.length) openGov = keys[0];
+    if (words.length && filtered.length) openGov = filtered[0].gov.name;
 
-    var html = keys.map(function (gov) {
-      var delegs = filtered[gov];
-      var isOpen = openGov === gov || query.length > 0;
-      var tiles = delegs.map(function (d) { return tileHtml(gov, d); }).join("");
+    var html = filtered.map(function (entry) {
+      var gov = entry.gov.name;
+      var delegs = entry.delegs;
+      var isOpen = openGov === gov || words.length > 0;
+      var tiles = delegs.map(function (d) { return tileHtml(gov, d, normQuery); }).join("");
+      var govLabel = highlightMatch(gov, entry.gov.norm, normQuery);
       return (
         '<div class="card gov-card">' +
           '<button class="card-toggle gov-toggle" data-gov="' + escapeHtml(gov) + '">' +
             '<span class="left">' +
               '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>' +
-              ' ' + escapeHtml(gov) + ' <span class="count">(' + delegs.length + ')</span>' +
+              ' ' + govLabel + ' <span class="count">(' + delegs.length + ')</span>' +
             '</span>' +
             '<svg class="chev' + (isOpen ? " open" : "") + '" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>' +
           '</button>' +
@@ -393,7 +450,7 @@
     container.querySelectorAll(".gov-toggle").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var gov = btn.getAttribute("data-gov");
-        openGov = (openGov === gov && !query) ? null : gov;
+        openGov = (openGov === gov && words.length === 0) ? null : gov;
         renderGovList();
       });
     });
